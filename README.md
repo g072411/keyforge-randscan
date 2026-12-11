@@ -270,3 +270,21 @@ examples/              示例目标文件 / 口令 / 词表
   即可支持新的 Base58Check/Bech32 币种；非 secp256k1 曲线需要新增 backend 与地址编码。
 - **GPU**：把 `engines._scan_chunk` 的内层循环（点加 → 序列化 → hash160/keccak → 查表）移植到
   CUDA 即可，匹配表的构建（`Matcher`）与目标分类可直接复用。
+
+## 8. 云端跑（已配好，零操作）
+
+仓库：`https://github.com/g072411/keyforge-randscan`（public，Actions 分钟数不限）
+
+| 项 | 值 |
+| --- | --- |
+| 定时 | 每天 UTC 00:07 / 12:07（北京 08:07 / 20:07） |
+| 每批 | 4 个分片并行 × 5.5 小时 = 88 vCPU-小时 |
+| 扫描上界 | 2^62（默认），可用 `hi_bits` 改 |
+| 窗口 | 20 万亿把 / 轮，`--m-bits 23` |
+| 账本 | `ledgers` 分支下 `coverage-shard0..3.sqlite3`，跨批次自动续扫 |
+| 命中 | 落在 `found-shardN.txt`，同时作为 artifact 上传 30 天，日志里标红 `ERROR` |
+
+想手动起一批：仓库 → Actions → randscan → Run workflow，只填 `hi_bits`（如 56 做小验证），其余留空。
+想停：Actions 页右上角 `Disable workflow`。
+
+账本 scope 按目标公钥哈希计算，与扫描区间无关 —— 换区间不会丢已排除的记录。
