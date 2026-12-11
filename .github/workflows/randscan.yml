@@ -1,15 +1,25 @@
 name: randscan
 
-# 每天 2 批，每批 4 分片并行，各跑 5.5 小时
-# 手动触发时可把 hi_bits 改成 56 做一次小范围验证，跑通后再让定时任务按 62 跑
+# 随机窗口扫描：范围 2^47 ~ n（n = secp256k1 群阶，2^256 会被夹到 n，最后私钥 = n-1）
+#
+# 4 个分片按位分段，覆盖 [2^47, n) 全区间，端点相接、无重叠：
+#   shard0 [2^47, 2^58)   shard1 [2^58, 2^62)   shard2 [2^62, 2^66)   shard3 [2^66, n)
+# 低段扫净后，该分片自动转入高位大空间继续抽（账本防重复）。
+#
+# 为什么分段而不是四等分：单区间随机取窗口时，空闲块权重几乎全压在最高的那一段，
+# 抽到的窗口永远落在 2^253~2^255，低段永远摸不到。分段后低段才真的被覆盖。
 
 on:
   workflow_dispatch:
     inputs:
-      hi_bits:
-        description: "扫描上界 2^N，留空=62"
+      lo_bits:
+        description: "起始 2^N，留空=47"
         required: false
-        default: "62"
+        default: "47"
+      hi_bits:
+        description: "上界 2^N（超过群阶会自动夹到 n），留空=256"
+        required: false
+        default: "256"
       run_seconds:
         description: "本批持续秒数，留空=19800(5h30m)"
         required: false
@@ -30,7 +40,9 @@ permissions:
   contents: write
 
 env:
-  KF_HI_BITS: ${{ github.event.inputs.hi_bits || '62' }}
+  KF_LO_BITS: ${{ github.event.inputs.lo_bits || '47' }}
+  KF_HI_BITS: ${{ github.event.inputs.hi_bits || '256' }}
+  SHARD_BOUNDS: "47,58,62,66"
   RUN_SECONDS: ${{ github.event.inputs.run_seconds || '19800' }}
   KF_MBITS: ${{ github.event.inputs.m_bits || '23' }}
   KF_WINDOW: "20万亿"
@@ -104,20 +116,47 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: |
-          HI=$(python -c "print(1 << ${KF_HI_BITS})")
-          LO=1
-          STEP=$(( (HI - LO) / 4 ))
-          A=$(( LO + SHARD * STEP ))
-          if [ "$SHARD" = "3" ]; then B=$HI; else B=$(( A + STEP )); fi
-          echo "range 2^${KF_HI_BITS}  shard ${SHARD}: [${A}, ${B})  运行 ${RUN_SECONDS}s"
-          timeout -s INT "$RUN_SECONDS" python -u kf.py randscan \
+          set -u
+          STORE=".keyforge_windows/coverage-shard${SHARD}.sqlite3"
+          OUT="found-shard${SHARD}.txt"
+
+          read A B FB FB_LO HI <<< $(python deploy/shard_range.py)
+          if [ "$A" = "0" ]; then
+            echo "本分片在当前上界之外，无事可做"
+            exit 0
+          fi
+          python deploy/shard_range.py --describe
+
+          S1=$(( RUN_SECONDS * 3 / 4 ))
+          S2=$(( RUN_SECONDS - S1 ))
+          echo "本段预算 ${S1}s，兜底段 ${S2}s"
+
+          timeout -s INT "$S1" python -u kf.py randscan \
             -t pk.txt --start "$A" --end "$B" \
             --window "$KF_WINDOW" --rounds 0 \
             -w 4 --m-bits "$KF_MBITS" \
-            --store ".keyforge_windows/coverage-shard${SHARD}.sqlite3" \
-            --cache-dir .keyforge_cache \
-            -o "found-shard${SHARD}.txt" \
-            || echo "已到点/被停止，账本有效"
+            --store "$STORE" --cache-dir .keyforge_cache -o "$OUT" || true
+
+          if [ -s "$OUT" ]; then
+            echo "已经命中，跳过兜底段"
+            exit 0
+          fi
+
+          if [ "$FB" = "1" ]; then
+            LEFT=$(python kf.py randscan -t pk.txt --start "$A" --end "$B" \
+                     --window "$KF_WINDOW" --store "$STORE" --dry-run 2>&1 \
+                     | grep -c "would be None" || true)
+            if [ "$LEFT" = "1" ]; then
+              echo "本片低段已扫净，转入高位大空间继续抽"
+              timeout -s INT "$S2" python -u kf.py randscan \
+                -t pk.txt --start "$FB_LO" --end "$HI" \
+                --window "$KF_WINDOW" --rounds 0 \
+                -w 4 --m-bits "$KF_MBITS" \
+                --store "$STORE" --cache-dir .keyforge_cache -o "$OUT" || true
+            else
+              echo "本片低段仍有空位，本批到此为止"
+            fi
+          fi
 
       - name: 命中检查
         if: always()
