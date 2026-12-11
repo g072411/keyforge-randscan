@@ -19,7 +19,7 @@ on:
       hi_bits:
         description: "上界 2^N（超过群阶会自动夹到 n），留空=256"
         required: false
-        default: "256"
+        default: "62"
       run_seconds:
         description: "本批持续秒数，留空=19800(5h30m)"
         required: false
@@ -45,8 +45,8 @@ permissions:
 
 env:
   KF_LO_BITS: ${{ github.event.inputs.lo_bits || '47' }}
-  KF_HI_BITS: ${{ github.event.inputs.hi_bits || '256' }}
-  SHARD_BOUNDS: ${{ github.event.inputs.shard_bounds || '47,58,62,66' }}
+  KF_HI_BITS: ${{ github.event.inputs.hi_bits || '62' }}
+  SHARD_BOUNDS: ${{ github.event.inputs.shard_bounds || '47,60,61,61.585,62' }}
   RUN_SECONDS: ${{ github.event.inputs.run_seconds || '19800' }}
   KF_MBITS: ${{ github.event.inputs.m_bits || '23' }}
   KF_WINDOW: "20万亿"
