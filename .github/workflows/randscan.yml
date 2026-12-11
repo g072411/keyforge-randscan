@@ -28,6 +28,10 @@ on:
         description: "baby 表大小 2^N，留空=23"
         required: false
         default: "23"
+      shard_bounds:
+        description: "四个分片的低边界位，留空=47,58,62,66"
+        required: false
+        default: ""
   schedule:
     # UTC 00:07 / 12:07 = 北京 08:07 / 20:07
     - cron: "7 0,12 * * *"
@@ -42,7 +46,7 @@ permissions:
 env:
   KF_LO_BITS: ${{ github.event.inputs.lo_bits || '47' }}
   KF_HI_BITS: ${{ github.event.inputs.hi_bits || '256' }}
-  SHARD_BOUNDS: "47,58,62,66"
+  SHARD_BOUNDS: ${{ github.event.inputs.shard_bounds || '47,58,62,66' }}
   RUN_SECONDS: ${{ github.event.inputs.run_seconds || '19800' }}
   KF_MBITS: ${{ github.event.inputs.m_bits || '23' }}
   KF_WINDOW: "20万亿"
