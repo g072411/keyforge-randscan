@@ -1,0 +1,6 @@
+# GUI (desktop client) - only needed for keyforge_gui.py
+PySide6-Essentials>=6.5
+
+# both optional - the tool falls back to pure Python when missing
+coincurve>=20; python_version >= "3.9"
+pycryptodome>=3.19

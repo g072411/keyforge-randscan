@@ -1,0 +1,2 @@
+# legacy brainwallet: sha256(passphrase), uncompressed P2PKH
+1JwSSubhmg6iPtRjtyqhUYYH7bZg3Lfy1T

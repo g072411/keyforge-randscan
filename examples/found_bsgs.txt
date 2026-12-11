@@ -1,0 +1,8 @@
+========================================================================
+PRIVATE KEY : 0000000000000000000000000000000000000000000000000000abcdef123456
+DECIMAL     : 188900967593046
+WIF (comp.) : KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgdsx6yUfenBdnHcNZ
+WIF (uncomp): 5HpHagT65TZzG1PH3CSu63k8DbpvD8s5ip4nELhaXU7VVqkE6m6
+MATCH       : 032918ff816bc989d1ea74e028c1666427415f256f40180a02a9e567f0f798fea8   [secp256k1] via public key
+========================================================================
+

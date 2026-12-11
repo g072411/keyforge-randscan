@@ -1,0 +1,3 @@
+# compressed public key of private key 0xabcdef123456
+# bsgs example: python kf.py bsgs -t examples/pubkeys.txt --start 0xab0000000000 --end 0xac0000000000 --m-bits 20
+032918ff816bc989d1ea74e028c1666427415f256f40180a02a9e567f0f798fea8

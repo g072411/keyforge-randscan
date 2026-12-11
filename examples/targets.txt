@@ -1,0 +1,11 @@
+# one target per line; '#' starts a comment
+1998uGLt1sTy7nHJ1dzVH8bu5pSx8abd7Z  # BTC P2PKH
+bc1qt99wmun60992y25pxfgv2zs5vuc9578rfthjz4
+391Viw6DpAEF6GVSnzANQkbdpQn7HN3tbW
+bc1paqd2yxzr7qwnfz7s6035hrynz6hfhxs7xdf5psxhpqe58490a42q8kmhum
+0x7d3fF2AE427647D93738b10693704DAE44E82984  # ETH / any EVM chain
+TMPU5DksfHBqNbeQN1U2V6WTUCeo8oHt2L
+LTN6AUei6Xi2NayTBmynZ9ffJ2pED9ouMi
+DDHESXHXKHNFenTtkDz3ptmVxxBFSKbtBo
+XipyjWzmyagZGisssXJi8fHgvA2e8QWGAk
+bitcoincash1qpv54m0j0fu54g32sye9p3g2z3nnqkncuvx3vt8c

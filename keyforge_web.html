@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>keyforge · 密钥搜索工作台</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --panel2: #f1f3f6; --border: #dfe3e8;
+    --text: #1c2330; --muted: #6b7686; --accent: #2f6fed; --accent-soft: #e8effd;
+    --ok: #1f9d55; --ok-soft: #e3f6ea; --warn: #b7791f; --warn-soft: #fdf3e1;
+    --err: #c53030; --err-soft: #fde8e8; --mono: "Cascadia Code", "JetBrains Mono", Consolas, "Courier New", monospace;
+    --shadow: 0 1px 2px rgba(16,24,40,.06), 0 1px 3px rgba(16,24,40,.08);
+    --radius: 10px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1318; --panel: #171c23; --panel2: #1e242d; --border: #2b3340;
+      --text: #e6e9ee; --muted: #98a2b3; --accent: #6ea0ff; --accent-soft: #1b2740;
+      --ok: #4ade80; --ok-soft: #12301d; --warn: #fbbf24; --warn-soft: #2e2410;
+      --err: #f87171; --err-soft: #3a1717; --shadow: none;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.5 -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", Roboto, sans-serif; }
+  header { display: flex; align-items: center; gap: 16px; padding: 14px 22px; border-bottom: 1px solid var(--border); background: var(--panel); position: sticky; top: 0; z-index: 5; }
+  header h1 { font-size: 17px; margin: 0; letter-spacing: .3px; }
+  header h1 span { color: var(--muted); font-weight: 400; font-size: 12px; margin-left: 8px; }
+  .tabs { display: flex; gap: 4px; margin-left: 18px; }
+  .tabs button { background: transparent; border: 0; color: var(--muted); padding: 8px 14px; border-radius: 8px; cursor: pointer; font-size: 14px; }
+  .tabs button.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .meta { margin-left: auto; color: var(--muted); font-size: 12px; font-family: var(--mono); }
+  main { padding: 20px 22px 40px; max-width: 1480px; margin: 0 auto; }
+  .page { display: none; } .page.active { display: block; }
+  .grid { display: grid; grid-template-columns: minmax(420px, 1.15fr) minmax(420px, 1fr); gap: 18px; align-items: start; }
+  @media (max-width: 1000px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px 18px; }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 12px; font-weight: 600; }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 12px 0 5px; }
+  textarea, input[type=text], input[type=number], select { width: 100%; background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 13px; outline: none; }
+  textarea { font-family: var(--mono); min-height: 96px; resize: vertical; line-height: 1.45; }
+  input:focus, textarea:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+  .seg { display: flex; background: var(--panel2); border: 1px solid var(--border); border-radius: 9px; padding: 3px; gap: 3px; }
+  .seg button { flex: 1; border: 0; background: transparent; color: var(--muted); padding: 7px 6px; border-radius: 7px; cursor: pointer; font-size: 13px; }
+  .seg button.active { background: var(--panel); color: var(--accent); font-weight: 600; box-shadow: var(--shadow); }
+  .btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); background: var(--panel2); color: var(--text); padding: 8px 14px; border-radius: 8px; cursor: pointer; font-size: 13px; }
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn.primary:hover { filter: brightness(1.08); color: #fff; }
+  .btn.danger { background: var(--err-soft); border-color: var(--err); color: var(--err); }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .actions { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; align-items: center; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chip { font-size: 11px; padding: 3px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-family: var(--mono); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chip.bad { background: var(--err-soft); color: var(--err); }
+  .chip small { opacity: .7; margin-left: 4px; }
+  .progress { height: 10px; background: var(--panel2); border-radius: 999px; overflow: hidden; border: 1px solid var(--border); }
+  .progress > div { height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), #7c9cff); transition: width .4s ease; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 12px; }
+  .stat { background: var(--panel2); border-radius: 8px; padding: 8px 10px; border: 1px solid var(--border); }
+  .stat b { display: block; font-family: var(--mono); font-size: 15px; }
+  .stat span { font-size: 11px; color: var(--muted); }
+  .status-line { display: flex; justify-content: space-between; align-items: center; font-size: 13px; margin-top: 4px; }
+  .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--panel2); border: 1px solid var(--border); color: var(--muted); }
+  .badge.run { background: var(--accent-soft); color: var(--accent); }
+  .badge.done, .badge.ok { background: var(--ok-soft); color: var(--ok); }
+  .badge.err { background: var(--err-soft); color: var(--err); }
+  .badge.warn { background: var(--warn-soft); color: var(--warn); }
+  .found { margin-top: 14px; display: flex; flex-direction: column; gap: 10px; }
+  .hit { border: 1px solid var(--ok); background: var(--ok-soft); border-radius: 8px; padding: 10px 12px; }
+  .hit .k { font-family: var(--mono); font-weight: 600; word-break: break-all; }
+  .hit .m { font-size: 12px; font-family: var(--mono); color: var(--muted); margin-top: 4px; word-break: break-all; }
+  .copy { font-size: 11px; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel); color: var(--muted); cursor: pointer; margin-left: 6px; }
+  .copy:hover { color: var(--accent); border-color: var(--accent); }
+  .log { font-family: var(--mono); font-size: 12px; background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; max-height: 160px; overflow: auto; white-space: pre-wrap; margin-top: 12px; color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  td.mono { font-family: var(--mono); word-break: break-all; }
+  .chain { display: inline-block; min-width: 56px; font-weight: 600; color: var(--accent); }
+  .sub { display: none; } .sub.show { display: block; }
+  .kv { display: grid; grid-template-columns: 120px 1fr; gap: 6px 12px; font-size: 13px; margin-top: 10px; }
+  .kv div:nth-child(odd) { color: var(--muted); }
+  .kv div:nth-child(even) { font-family: var(--mono); word-break: break-all; }
+  .range-inputs { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+  input[type=range] { width: 100%; }
+  .empty { color: var(--muted); font-size: 13px; padding: 8px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>keyforge <span>secp256k1 密钥搜索工作台</span></h1>
+  <nav class="tabs">
+    <button data-tab="search" class="active">密钥搜索</button>
+    <button data-tab="derive">地址派生</button>
+    <button data-tab="estimate">难度估算</button>
+  </nav>
+  <div class="meta" id="meta">加载中…</div>
+</header>
+
+<main>
+<!-- ============================== 搜索 ============================== -->
+<section class="page active" id="page-search">
+  <div class="grid">
+    <div class="card">
+      <h2>任务配置</h2>
+      <label>搜索模式</label>
+      <div class="seg" id="mode-seg">
+        <button data-mode="scan" class="active">区间扫描（地址）</button>
+        <button data-mode="bsgs">公钥 BSGS</button>
+        <button data-mode="brain">脑钱包</button>
+        <button data-mode="template">模板</button>
+      </div>
+      <div class="hint" id="mode-hint"></div>
+
+      <label>目标（每行一个：地址 / 0x… / 裸公钥 hex，# 后为注释）</label>
+      <textarea id="targets" spellcheck="false" placeholder="1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa&#10;bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4&#10;0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf"></textarea>
+      <div class="chips" id="target-chips"></div>
+      <div class="actions" style="margin-top:8px">
+        <button class="btn" id="btn-parse">解析目标</button>
+        <button class="btn" id="btn-demo">载入示例</button>
+        <label style="margin:0 0 0 auto;display:flex;align-items:center;gap:6px"><input type="checkbox" id="compressed-only" style="width:auto"> 仅压缩公钥地址（约 1.5× 更快）</label>
+      </div>
+
+      <!-- scan / bsgs -->
+      <div class="sub show" id="sub-range">
+        <div class="row3" style="margin-top:12px">
+          <div><label>起点（hex / 十进制 / WIF）</label><input type="text" id="start" value="0x1"></div>
+          <div><label>终点（不含）</label><input type="text" id="end" value="0x100000"></div>
+          <div><label>或 谜题编号 N → [2^(N-1), 2^N)</label><input type="number" id="puzzle" min="1" max="255" placeholder="例如 30"></div>
+        </div>
+        <div class="hint" id="range-hint"></div>
+      </div>
+      <div class="sub" id="sub-bsgs">
+        <div class="row" style="margin-top:12px">
+          <div><label>baby 表大小 2^n（空 = 自动）</label><input type="number" id="m-bits" min="8" max="24" placeholder="auto"></div>
+          <div><label>&nbsp;</label><div class="hint" id="bsgs-hint"></div></div>
+        </div>
+      </div>
+      <!-- brain -->
+      <div class="sub" id="sub-brain">
+        <div class="row" style="margin-top:12px">
+          <div><label>哈希规则</label><select id="rule"><option value="sha256">sha256</option><option value="sha256d">sha256d</option><option value="keccak256">keccak256</option></select></div>
+          <div><label>词间分隔符（词表模式）</label><input type="text" id="sep" value=" "></div>
+        </div>
+        <label>口令列表（每行一条）</label>
+        <textarea id="phrases" spellcheck="false" placeholder="correct horse battery staple&#10;hello world"></textarea>
+        <label>或 词表（每行一个词，按下面词数范围组合）</label>
+        <textarea id="words" spellcheck="false" style="min-height:70px" placeholder="correct&#10;horse&#10;battery&#10;staple"></textarea>
+        <div class="hint" id="words-hint"></div>
+        <div class="row" style="margin-top:8px">
+          <div><label>最少词数</label><input type="number" id="min-words" value="1" min="1" max="12"></div>
+          <div><label>最多词数</label><input type="number" id="max-words" value="3" min="1" max="12"></div>
+        </div>
+      </div>
+      <!-- template -->
+      <div class="sub" id="sub-template">
+        <label style="margin-top:12px">私钥模板（? = 未知的十六进制位）</label>
+        <textarea id="pattern" spellcheck="false" style="min-height:70px" placeholder="000000000000000000000000000000000000000000000000000000001234ab??"></textarea>
+        <div class="hint" id="template-hint"></div>
+      </div>
+
+      <label>计算进程 <span id="workers-val"></span></label>
+      <input type="range" id="workers" min="1" max="64" value="8">
+      <div class="row" style="margin-top:10px">
+        <div><label>曲线后端</label><select id="backend"><option value="auto">自动（优先 coincurve）</option><option value="coincurve">coincurve</option><option value="pure">纯 Python</option></select></div>
+        <div><label>结果保存文件（可选）</label><input type="text" id="out" placeholder="found.txt"></div>
+      </div>
+      <div class="actions">
+        <button class="btn primary" id="btn-start">开始搜索</button>
+        <button class="btn danger" id="btn-stop" disabled>停止</button>
+        <span class="badge" id="job-badge">空闲</span>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h2>进度</h2>
+        <div class="status-line"><span id="phase-text">等待任务</span><span class="badge" id="eta-badge">—</span></div>
+        <div class="progress" style="margin-top:8px"><div id="bar"></div></div>
+        <div class="stats">
+          <div class="stat"><b id="s-done">0</b><span>已检查</span></div>
+          <div class="stat"><b id="s-rate">0</b><span>速度</span></div>
+          <div class="stat"><b id="s-found">0</b><span>命中</span></div>
+          <div class="stat"><b id="s-elapsed">0s</b><span>用时</span></div>
+        </div>
+        <div class="log" id="log"></div>
+      </div>
+      <div class="card" style="margin-top:18px">
+        <h2 style="display:flex;justify-content:space-between;align-items:center">命中结果 <button class="btn" id="btn-export" style="font-size:12px;padding:4px 10px">导出 .txt</button></h2>
+        <div class="found" id="found"><div class="empty">尚无命中</div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== 派生 ============================== -->
+<section class="page" id="page-derive">
+  <div class="grid">
+    <div class="card">
+      <h2>私钥 → 全部地址</h2>
+      <label>私钥（hex / 十进制 / WIF）</label>
+      <div class="row">
+        <input type="text" id="d-key" placeholder="0x1234abcd 或 5HwQPFhSLy…">
+        <div style="display:flex;gap:8px">
+          <button class="btn" id="btn-random">随机</button>
+          <button class="btn primary" id="btn-derive">派生</button>
+        </div>
+      </div>
+      <div class="hint">输出 BTC/LTC/DOGE/DASH/ZEC/BCH/BSV 的 P2PKH、P2SH-P2WPKH、Bech32、Taproot，以及 ETH 系 EVM 地址和 TRON 地址。</div>
+      <div class="kv" id="d-kv"></div>
+      <div class="hint" style="margin-top:12px">提示：派生出的私钥与地址可以作为搜索任务的「目标」来验证流程（示例按钮就是这么做的）。</div>
+    </div>
+    <div class="card">
+      <h2>地址列表</h2>
+      <div id="d-table" class="empty">输入私钥后点击「派生」</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== 估算 ============================== -->
+<section class="page" id="page-estimate">
+  <div class="card">
+    <h2>暴力搜索耗时估算</h2>
+    <div class="row3" style="max-width:640px">
+      <div><label>密钥空间 2^<span id="bits-val">64</span></label><input type="range" id="bits" min="8" max="256" value="64"></div>
+      <div><label>&nbsp;</label><div class="badge" id="keys-badge">—</div></div>
+    </div>
+    <div style="margin-top:12px" id="e-table"></div>
+    <div class="hint" style="max-width:900px">地址目标是单向哈希，只能线性枚举；裸公钥目标可用 BSGS 把复杂度降到 O(√N)。正常生成的 256 位私钥在任何算力下都不可穷举：2^256 在 300 K 下的 Landauer 能量下限约 3e62 J。</div>
+  </div>
+</section>
+</main>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const api = async (path, body) => {
+    const r = await fetch(path, body === undefined ? {} : {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.statusText);
+    return j;
+  };
+  const fmtInt = n => (n === null || n === undefined || isNaN(n)) ? '—' : Number(n).toLocaleString('en-US', {maximumFractionDigits: 0});
+  const fmtRate = r => r >= 1e9 ? (r/1e9).toFixed(2)+' G/s' : r >= 1e6 ? (r/1e6).toFixed(2)+' M/s' : r >= 1e3 ? (r/1e3).toFixed(1)+' k/s' : r.toFixed(1)+' /s';
+  const fmtTime = s => {
+    if (s === null || s === undefined || !isFinite(s)) return '—';
+    s = Math.round(s); const d = Math.floor(s/86400), h = Math.floor(s%86400/3600), m = Math.floor(s%3600/60), x = s%60;
+    if (d >= 365) return (d/365.25).toPrecision(3)+' 年'; if (d) return `${d}d ${h}h`; if (h) return `${h}h ${m}m`; return `${m}m ${String(x).padStart(2,'0')}s`;
+  };
+  const MODE_HINT = {
+    scan: '对 [起点, 终点) 内每把私钥推导地址并与目标比对，复杂度 O(N)。目标须是地址。',
+    bsgs: '针对裸公钥（33/65 字节 hex）的 Baby-Step Giant-Step，复杂度 O(√N)。地址不可用。',
+    brain: 'k = H(口令)。可粘贴口令列表，或给出词表由程序组合。',
+    template: '私钥部分已知：用 ? 标记未知的十六进制位，枚举全部组合。'
+  };
+  let MODE = 'scan', jobId = null, timer = null, seen = new Set();
+
+  // ---- tabs
+  document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+    document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('active', x === b));
+    document.querySelectorAll('.page').forEach(p => p.classList.toggle('active', p.id === 'page-' + b.dataset.tab));
+    if (b.dataset.tab === 'estimate') loadEstimate();
+  });
+
+  // ---- info
+  api('/api/info').then(i => {
+    $('meta').textContent = `后端 ${i.backend} · ripemd160 ${i.ripemd160} · keccak ${i.keccak256} · ${i.cpus} 逻辑核`;
+    $('workers').max = Math.max(1, i.cpus); $('workers').value = Math.min(8, i.cpus); $('workers-val').textContent = $('workers').value;
+    $('rule').innerHTML = i.rules.map(r => `<option value="${r}">${r}</option>`).join('');
+  }).catch(e => $('meta').textContent = e.message);
+  $('workers').oninput = () => $('workers-val').textContent = $('workers').value;
+
+  // ---- mode
+  const setMode = m => {
+    MODE = m;
+    document.querySelectorAll('#mode-seg button').forEach(b => b.classList.toggle('active', b.dataset.mode === m));
+    $('mode-hint').textContent = MODE_HINT[m];
+    $('sub-range').classList.toggle('show', m === 'scan' || m === 'bsgs');
+    $('sub-bsgs').classList.toggle('show', m === 'bsgs');
+    $('sub-brain').classList.toggle('show', m === 'brain');
+    $('sub-template').classList.toggle('show', m === 'template');
+    rangeHint();
+  };
+  document.querySelectorAll('#mode-seg button').forEach(b => b.onclick = () => setMode(b.dataset.mode));
+  setMode('scan');
+
+  const rangeHint = () => {
+    if (MODE !== 'scan' && MODE !== 'bsgs') return;
+    api('/api/targets/parse', {text: $('targets').value}).then(parseChips).catch(() => {});
+    $('range-hint').textContent = $('puzzle').value ? `谜题 #${$('puzzle').value}：区间 [2^${+$('puzzle').value - 1}, 2^${$('puzzle').value})` : '支持 0x 前缀十六进制、十进制、64 位 hex 字符串。';
+  };
+  ['start','end','puzzle'].forEach(id => $(id).oninput = rangeHint);
+  $('targets').oninput = () => { clearTimeout(rangeHint._t); rangeHint._t = setTimeout(rangeHint, 400); };
+  $('pattern').oninput = () => {
+    const q = ($('pattern').value.match(/\?/g) || []).length;
+    $('template-hint').textContent = q ? `候选数 16^${q} = ${fmtInt(Math.pow(16, q))}${q > 20 ? '（超过 20 个 ? 不可行）' : ''}` : '至少需要一个 ?';
+  };
+  ['min-words','max-words','words'].forEach(id => $(id).oninput = () => {
+    const w = $('words').value.split('\n').filter(x => x.trim() && !x.startsWith('#')).length;
+    const lo = +$('min-words').value || 1, hi = +$('max-words').value || 0;
+    let n = 0; for (let k = lo; k <= hi; k++) n += Math.pow(w, k);
+    $('words-hint').textContent = w && hi >= lo ? `${w} 个词 × ${lo}..${hi} 词 = ${fmtInt(n)} 条候选短语` : '';
+  });
+
+  // ---- targets
+  const parseChips = r => {
+    const c = $('target-chips'); c.innerHTML = '';
+    r.targets.forEach(t => {
+      const s = document.createElement('span'); s.className = 'chip'; s.title = t.original;
+      s.innerHTML = `${escapeHtml(t.original.slice(0, 34))}${t.original.length > 34 ? '…' : ''}<small>${t.chain} · ${t.kind}</small>`;
+      c.appendChild(s);
+    });
+    r.problems.concat(r.skipped).forEach(p => { const s = document.createElement('span'); s.className = 'chip bad'; s.textContent = p; c.appendChild(s); });
+    if (r.targets.length) { const s = document.createElement('span'); s.className = 'chip'; s.textContent = `共 ${r.targets.length} 个目标：${r.summary}`; c.appendChild(s); }
+  };
+  const escapeHtml = s => s.replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+  $('btn-parse').onclick = () => api('/api/targets/parse', {text: $('targets').value}).then(parseChips).catch(e => alert(e.message));
+  $('btn-demo').onclick = () => api('/api/demo').then(d => {
+    if (MODE === 'brain') { $('targets').value = d.brain_targets; $('phrases').value = d.brain_phrases; $('words').value = ''; }
+    else if (MODE === 'template') { $('targets').value = d.targets.split('\n')[0]; $('pattern').value = d.template; $('pattern').oninput(); }
+    else if (MODE === 'bsgs') { $('targets').value = d.pubkey; $('start').value = d.bsgs_start; $('end').value = d.bsgs_end; $('m-bits').value = 16; }
+    else { $('targets').value = d.targets; $('start').value = d.start; $('end').value = d.end; }
+    $('puzzle').value = ''; rangeHint();
+  }).catch(e => alert(e.message));
+
+  // ---- job control
+  const setBusy = on => { $('btn-start').disabled = on; $('btn-stop').disabled = !on; };
+  $('btn-start').onclick = async () => {
+    const p = {
+      mode: MODE, targets: $('targets').value, workers: +$('workers').value, backend: $('backend').value,
+      compressed_only: $('compressed-only').checked, out: $('out').value.trim(),
+      start: $('start').value.trim(), end: $('end').value.trim(), puzzle: $('puzzle').value ? +$('puzzle').value : null,
+      m_bits: $('m-bits').value ? +$('m-bits').value : null,
+      phrases: $('phrases').value, words: $('words').value, rule: $('rule').value, sep: $('sep').value,
+      min_words: +$('min-words').value, max_words: +$('max-words').value,
+      pattern: $('pattern').value.trim(),
+    };
+    if (MODE !== 'brain' && MODE !== 'template' && !p.targets.trim()) return alert('请先填写目标');
+    seen = new Set(); $('found').innerHTML = '<div class="empty">尚无命中</div>'; $('log').textContent = '';
+    try { const r = await api('/api/job/start', p); jobId = r.id; setBusy(true); poll(); }
+    catch (e) { alert(e.message); }
+  };
+  $('btn-stop').onclick = () => api('/api/job/stop', {}).catch(e => alert(e.message));
+
+  const poll = async () => {
+    clearTimeout(timer);
+    try {
+      const j = (await api('/api/job/status?id=' + (jobId || ''))).job;
+      if (j) render(j);
+      if (!j || j.status === 'running') timer = setTimeout(poll, 700); else setBusy(false);
+    } catch (e) { $('log').textContent = '状态读取失败：' + e.message; timer = setTimeout(poll, 1500); }
+  };
+  const PHASE = {starting: '启动中…', baby: '构建 baby 表', giant: 'giant steps', scan: '线性扫描', brain: '脑钱包', template: '模板枚举', done: '完成', cancelled: '已停止', error: '出错'};
+  const render = j => {
+    const pct = j.total ? Math.min(100, 100 * j.done / j.total) : 0;
+    $('bar').style.width = pct.toFixed(2) + '%';
+    $('phase-text').textContent = `${j.label} · ${PHASE[j.phase] || j.phase} · ${pct.toFixed(2)}%  (${fmtInt(j.done)} / ${fmtInt(j.total)})`;
+    $('s-done').textContent = fmtInt(j.done); $('s-rate').textContent = fmtRate(j.rate); $('s-found').textContent = j.found; $('s-elapsed').textContent = fmtTime(j.elapsed);
+    $('eta-badge').textContent = j.status === 'running' ? '剩余 ' + fmtTime(j.eta) : (j.status === 'error' ? '出错' : '结束');
+    const b = $('job-badge'); b.className = 'badge ' + ({running: 'run', done: 'done', cancelled: 'warn', error: 'err'}[j.status] || '');
+    b.textContent = {running: '运行中', done: '已完成', cancelled: '已停止', error: '出错'}[j.status] || '空闲';
+    $('log').textContent = (j.log.join('\n') + (j.error ? '\n错误：' + j.error : '')) || '（暂无日志）';
+    if (j.results.length) {
+      let html = '';
+      j.results.forEach((r, i) => {
+        if (seen.has(i)) return; seen.add(i);
+        html += `<div class="hit"><div class="k">私钥 ${escapeHtml(r.private_key)}<button class="copy" data-copy="${r.private_key}">复制</button></div>
+          <div class="m">WIF(压缩) ${escapeHtml(r.wif_compressed)} <button class="copy" data-copy="${r.wif_compressed}">复制</button></div>
+          <div class="m">WIF(非压缩) ${escapeHtml(r.wif_uncompressed)} <button class="copy" data-copy="${r.wif_uncompressed}">复制</button></div>
+          ${r.source ? `<div class="m">来源 ${escapeHtml(r.source)}</div>` : ''}
+          ${r.matches.map(m => `<div class="m">命中 ${escapeHtml(m.target)} <span class="chain">[${escapeHtml(m.chain)}]</span> ${escapeHtml(m.variant)}</div>`).join('')}</div>`;
+      });
+      if (html) { const empty = $('found').querySelector('.empty'); if (empty) empty.remove(); $('found').insertAdjacentHTML('beforeend', html); }
+    }
+  };
+  document.addEventListener('click', e => {
+    const c = e.target.closest('.copy'); if (!c) return;
+    navigator.clipboard.writeText(c.dataset.copy).then(() => { c.textContent = '已复制'; setTimeout(() => c.textContent = '复制', 1200); });
+  });
+  $('btn-export').onclick = () => { if (jobId) window.location = '/api/job/found?id=' + jobId; };
+
+  // ---- derive
+  const doDerive = async () => {
+    try {
+      const d = await api('/api/derive', {key: $('d-key').value});
+      $('d-key').value = d.private_key;
+      $('d-kv').innerHTML = ['私钥', '十进制', 'WIF (压缩)', 'WIF (非压缩)', '公钥 (压缩)', '公钥 (非压缩)'].map(k => `<div>${k}</div>`).join('')
+        + [d.private_key, d.decimal, d.wif_compressed, d.wif_uncompressed, d.pubkey_compressed, d.pubkey_uncompressed]
+          .map(v => `<div>${escapeHtml(v)} <button class="copy" data-copy="${v}">复制</button></div>`).join('');
+      let html = '<table><tr><th>链</th><th>类型</th><th>地址</th><th></th></tr>';
+      for (const [chain, rows] of Object.entries(d.addresses)) rows.forEach(([kind, addr]) => {
+        html += `<tr><td><span class="chain">${chain}</span></td><td>${escapeHtml(kind)}</td><td class="mono">${escapeHtml(addr)}</td><td><button class="copy" data-copy="${addr}">复制</button></td></tr>`;
+      });
+      $('d-table').className = ''; $('d-table').innerHTML = html + '</table>';
+    } catch (e) { alert(e.message); }
+  };
+  $('btn-derive').onclick = doDerive;
+  $('d-key').onkeydown = e => { if (e.key === 'Enter') doDerive(); };
+  $('btn-random').onclick = () => {
+    const b = new Uint8Array(32); crypto.getRandomValues(b); b[0] &= 0x7f;
+    let h = ''; for (const x of b) h += x.toString(16).padStart(2, '0'); $('d-key').value = '0x' + h; doDerive();
+  };
+
+  // ---- estimate
+  const loadEstimate = () => api('/api/estimate?bits=' + $('bits').value).then(e => {
+    $('bits-val').textContent = e.bits; $('keys-badge').textContent = e.keys + ' 把钥匙';
+    $('e-table').innerHTML = '<table><tr><th>算力</th><th>线性扫描（地址目标）</th><th>BSGS（公钥目标）</th></tr>' +
+      e.rows.map(r => `<tr><td>${r.name}</td><td class="mono">${r.linear}</td><td class="mono">${r.bsgs}</td></tr>`).join('') + '</table>';
+  }).catch(e => $('e-table').textContent = e.message);
+  $('bits').oninput = loadEstimate;
+
+  // resume an already-running job on page reload
+  api('/api/job/status').then(r => { if (r.job && r.job.status === 'running') { jobId = r.job.id; setBusy(true); poll(); } });
+})();
+</script>
+</body>
+</html>

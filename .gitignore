@@ -1,0 +1,19 @@
+# --- 目标/密钥：只忽略仓库根目录下的，examples/ 里的演示文件要保留 ---
+/pk.txt
+/targets.txt
+/found.txt
+/found-*.txt
+*.key
+*.wif
+
+# --- 运行期数据 ---
+/.keyforge_windows/
+/.keyforge_cache/
+__pycache__/
+*.pyc
+*.log
+
+# --- 本机工具 ---
+/.workbuddy/
+/.venv/
+/venv/
