@@ -758,6 +758,12 @@ class SearchPage(QWidget):
         self.st_eta.setText(api.human_time(snap["eta"]) if snap["eta"] else "—")
         self.st_found.setText(str(snap["found"]))
 
+        # 命中提醒：一旦出现新的命中就闪窗口 + 弹窗，别让人只盯着数字变
+        found_now = int(snap["found"] or 0)
+        if found_now > getattr(self, "_hit_seen", 0):
+            self._hit_seen = found_now
+            self._alert_hit(found_now)
+
         results = snap["results"]
         if len(results) > self.shown:
             self.table.setUpdatesEnabled(False)
@@ -790,6 +796,26 @@ class SearchPage(QWidget):
                 self._append_log(f"出错：{snap['error']}")
                 self.st_phase.setText("出错")
                 QMessageBox.warning(self, "任务出错", snap["error"])
+
+    def _alert_hit(self, count: int) -> None:
+        """命中时的醒目提醒：标题栏 + 系统任务栏闪烁 + 不阻塞的弹窗。"""
+        base = self.windowTitle().split("  ★")[0]
+        self.setWindowTitle("%s  ★ 命中 %d 个，私钥见结果表" % (base, count))
+        QApplication.alert(self, 0)
+        self.raise_()
+        self.activateWindow()
+        self._append_log("=" * 56)
+        self._append_log("★★★  命中 %d 个密钥 —— 双击结果表任意一行即可复制私钥  ★★★" % count)
+        self._append_log("=" * 56)
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Information)
+        box.setWindowTitle("找到私钥了")
+        box.setText("命中 %d 个密钥。" % count)
+        box.setInformativeText("私钥已写入结果表，双击某一行即可复制。\n"
+                               "请立刻导入钱包并转移资产，然后停止所有扫描批次。")
+        box.setStandardButtons(QMessageBox.Ok)
+        box.setAttribute(Qt.WA_DeleteOnClose, True)
+        box.show()
 
     def _add_row(self, r: dict) -> None:
         row = self.table.rowCount()

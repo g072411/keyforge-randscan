@@ -338,3 +338,62 @@ P(x < 2^240) = 2^240 / 2^256 = 2^-16 = 0.0015%
 如果私钥位数已知（例如 2013 年的钱包熵可能只有 50~60 位），改 `hi_bits` 把范围收窄，
 效率会高几个数量级 —— 收窄 10 个比特就是快 1000 倍。
 
+### 8.3 命中通知（邮件 / 微信 / 钉钉 / Telegram）
+
+命中时有两层通知，第一层零配置，第二层需要填 4 个 secret。
+
+**第一层：GitHub 自带失败邮件**
+
+`命中通知` 步骤一旦发现 `found-shardN.txt` 非空，会打印 `::error::` 并 `exit 1`，
+job 变红 → GitHub 给仓库所有者发「workflow run failed」邮件。
+注意这封邮件只说明"失败了"，私钥内容在正文之外，要点进去看日志或下载 artifact。
+
+**第二层：直接发到你自己的邮箱 / IM（推荐）**
+
+`deploy/notify.py`（纯标准库，无额外依赖）会把私钥原文发出去。在仓库
+`Settings → Secrets and variables → Actions` 里加这些 secret，配哪个就走哪个：
+
+| Secret | 说明 | 例子 |
+| --- | --- | --- |
+| `MAIL_TO` | 收件人，多个用逗号分隔 | `you@qq.com` |
+| `SMTP_HOST` | SMTP 服务器 | `smtp.qq.com` / `smtp.163.com` / `smtp.gmail.com` |
+| `SMTP_PORT` | 端口，465=SSL，587=STARTTLS，留空按 465 | `465` |
+| `SMTP_USER` | 登录账号，通常等于发件邮箱 | `you@qq.com` |
+| `SMTP_PASS` | **授权码 / 应用专用密码**，不是登录密码 | `abcdwxyzabcdwxyz` |
+| `MAIL_FROM` | 发件人，留空则用 `SMTP_USER` | `you@qq.com` |
+| `WEBHOOK_URL` | 任选一个推送机器人地址 | 见下表 |
+
+`SMTP_PASS` 拿法：
+
+- QQ 邮箱：设置 → 账户 → POP3/IMAP 服务 → 开启 → 生成**授权码**（16 位）
+- 163 邮箱：设置 → POP3/SMTP/IMAP → 开启 → 新增**授权密码**
+- Gmail：账号安全 → 两步验证 → **应用专用密码**（需先开 2FA）
+
+`WEBHOOK_URL` 支持自动识别格式，填地址即可：
+
+| 平台 | 地址形态 |
+| --- | --- |
+| Server酱 | `https://sctapi.ftqq.com/<SendKey>.send` |
+| PushPlus | `https://www.pushplus.plus/send/<token>` |
+| 企业微信机器人 | `https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=<key>` |
+| 钉钉机器人 | `https://oapi.dingtalk.com/robot/send?access_token=<token>` |
+| Telegram | `https://api.telegram.org/bot<token>/sendMessage?chat_id=<id>` |
+
+**验证配置（不用等命中）**
+
+仓库 → Actions → `randscan` → `Run workflow` → 把 `notify_test` 填 `1` → 运行。
+它会单独跑一个 `notify-selftest` job，发一封测试通知就结束，**不会启动扫描**。
+
+本机也能测（把值写进 `notify.env`，一行一个 `KEY=VALUE`）：
+
+```bash
+python deploy/notify.py --test --env-file notify.env
+python deploy/notify.py --file found-shard0.txt --shard 0 --env-file notify.env
+```
+
+**命中后还会留档**
+
+`提交账本` 步骤会把 `found-shardN.txt` 一起提交到 `ledgers` 分支，
+artifact 只有 30 天，分支上的文件是永久的。所以就算邮件丢了，去
+`https://github.com/g072411/keyforge-randscan/tree/ledgers` 也能翻到私钥。
+

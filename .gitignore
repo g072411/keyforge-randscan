@@ -18,3 +18,5 @@ __pycache__/
 /.venv/
 /venv/
 /一键上线.bat
+notify.env
+*.env

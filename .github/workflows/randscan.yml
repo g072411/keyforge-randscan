@@ -36,6 +36,10 @@ on:
         description: "按位分层抽样（1=开，适合 2^47~n 这种超大跨度；0=按长度加权）"
         required: false
         default: "1"
+      notify_test:
+        description: "1=只测通知通道（发一封测试邮件后退出），不扫描"
+        required: false
+        default: "0"
   schedule:
     # UTC 00:07 / 12:07 = 北京 08:07 / 20:07
     - cron: "7 0,12 * * *"
@@ -183,6 +187,29 @@ jobs:
             echo "本分片无命中"
           fi
 
+      - name: 命中通知
+        if: always()
+        env:
+          SHARD: ${{ matrix.shard }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          MAIL_FROM: ${{ secrets.MAIL_FROM }}
+          WEBHOOK_URL: ${{ secrets.WEBHOOK_URL }}
+        run: |
+          OUT="found-shard${SHARD}.txt"
+          if [ ! -s "$OUT" ]; then
+            echo "本分片无命中，不发通知"
+            exit 0
+          fi
+          echo "命中，开始发通知（邮件 / webhook 哪个配了发哪个）"
+          python deploy/notify.py --file "$OUT" --shard "$SHARD" || true
+          echo "::error title=命中私钥::shard$SHARD 找到匹配，已尝试通知，请立刻查看 artifact 与邮箱"
+          # 让 job 变红：这也是 GitHub 默认邮件通知的触发条件
+          exit 1
+
       - name: 提交账本
         if: always()
         env:
@@ -191,6 +218,8 @@ jobs:
           f=".keyforge_windows/coverage-shard${SHARD}.sqlite3"
           [ -s "$f" ] || exit 0
           cp "$f" /tmp/ledger.sqlite3
+          FOUND="found-shard${SHARD}.txt"
+          if [ -s "$FOUND" ]; then cp "$FOUND" /tmp/found.txt; fi
           git config user.name  "keyforge-bot"
           git config user.email "bot@users.noreply.github.com"
           git stash -u >/dev/null 2>&1 || true
@@ -204,6 +233,11 @@ jobs:
           mkdir -p .keyforge_windows
           cp /tmp/ledger.sqlite3 "$f"
           git add -f "$f"
+          if [ -s /tmp/found.txt ]; then
+            cp /tmp/found.txt "found-shard${SHARD}.txt"
+            git add -f "found-shard${SHARD}.txt"
+            echo "命中文件已永久留档到 ledgers 分支"
+          fi
           git commit -m "ledger shard${SHARD} $(date -u +%FT%TZ)" || echo "本分片账本无变化"
           for i in 1 2 3 4 5; do
             git pull --rebase origin ledgers >/dev/null 2>&1 || true
@@ -219,3 +253,26 @@ jobs:
             .keyforge_windows/*.sqlite3
           if-no-files-found: ignore
           retention-days: 30
+
+  notify-selftest:
+    # 只在手动触发且 notify_test=1 时运行，用于验证邮箱/IM 配置是否可用
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.notify_test == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 发一条测试通知
+        env:
+          MAIL_TO: ${{ secrets.MAIL_TO }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          MAIL_FROM: ${{ secrets.MAIL_FROM }}
+          WEBHOOK_URL: ${{ secrets.WEBHOOK_URL }}
+        run: python deploy/notify.py --test
