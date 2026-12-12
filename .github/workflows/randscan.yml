@@ -52,6 +52,7 @@ concurrency:
 
 permissions:
   contents: write
+  issues: write
 
 env:
   KF_LO_BITS: ${{ github.event.inputs.lo_bits || '47' }}
@@ -200,6 +201,7 @@ jobs:
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
           MAIL_FROM: ${{ secrets.MAIL_FROM }}
           WEBHOOK_URL: ${{ secrets.WEBHOOK_URL }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           OUT="found-shard${SHARD}.txt"
           if [ ! -s "$OUT" ]; then
@@ -208,7 +210,12 @@ jobs:
           fi
           echo "命中，开始发通知（邮件 / webhook 哪个配了发哪个）"
           python deploy/notify.py --file "$OUT" --shard "$SHARD" || true
-          echo "::error title=命中私钥::shard$SHARD 找到匹配，已尝试通知，请立刻查看 artifact 与邮箱"
+
+          # 兜底：开一个不含密钥的 issue，GitHub 会给仓库所有者发通知邮件。
+          # 公开仓库里任何地方（issue / 分支 / 工单）都不能出现私钥原文，否则等于送人。
+          python deploy/make_issue.py --shard "$SHARD" || true
+
+          echo "::error title=命中私钥::shard$SHARD 找到匹配，已尝试通知，请立刻查看邮箱与 artifact"
           # 让 job 变红：这也是 GitHub 默认邮件通知的触发条件
           exit 1
 
@@ -236,9 +243,11 @@ jobs:
           cp /tmp/ledger.sqlite3 "$f"
           git add -f "$f"
           if [ -s /tmp/found.txt ]; then
-            cp /tmp/found.txt "found-shard${SHARD}.txt"
-            git add -f "found-shard${SHARD}.txt"
-            echo "命中文件已永久留档到 ledgers 分支"
+            # 公开仓库：只留"发生过命中"的标记，私钥原文绝不入库
+            { echo "hit at $(date -u +%FT%TZ)  run=$GITHUB_RUN_ID  shard=$SHARD"
+              echo "私钥原文不写入仓库，见邮件通知与 artifact"; } > "HIT-shard${SHARD}.txt"
+            git add -f "HIT-shard${SHARD}.txt"
+            echo "已写入命中标记 HIT-shard${SHARD}.txt（不含密钥）"
           fi
           git commit -m "ledger shard${SHARD} $(date -u +%FT%TZ)" || echo "本分片账本无变化"
           for i in 1 2 3 4 5; do
