@@ -63,6 +63,8 @@ jobs:
   scan:
     runs-on: ubuntu-latest
     timeout-minutes: 350
+    # notify_test=1/2 只跑自检，不启动扫描（否则会白占 5h30m 的 runner）
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.notify_test == '0'
     # 只在扫描 job 上加并发锁，避免自检 job 被长时间扫描堵住
     concurrency:
       group: randscan
