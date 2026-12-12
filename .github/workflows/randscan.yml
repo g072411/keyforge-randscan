@@ -41,8 +41,10 @@ on:
         required: false
         default: "0"
   schedule:
-    # UTC 00:07 / 12:07 = 北京 08:07 / 20:07
-    - cron: "7 0,12 * * *"
+    # UTC 00:07 = 北京 08:07
+    - cron: "7 0 * * *"
+    # UTC 12:07 = 北京 20:07
+    - cron: "7 12 * * *"
 
 concurrency:
   group: randscan
