@@ -194,12 +194,16 @@ jobs:
         if: always()
         env:
           SHARD: ${{ matrix.shard }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           MAIL_TO: ${{ secrets.MAIL_TO }}
+          MAIL_FROM: ${{ secrets.MAIL_FROM }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NTFY_URL: ${{ secrets.NTFY_URL }}
+          BARK_URL: ${{ secrets.BARK_URL }}
           SMTP_HOST: ${{ secrets.SMTP_HOST }}
           SMTP_PORT: ${{ secrets.SMTP_PORT }}
           SMTP_USER: ${{ secrets.SMTP_USER }}
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
-          MAIL_FROM: ${{ secrets.MAIL_FROM }}
           WEBHOOK_URL: ${{ secrets.WEBHOOK_URL }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -208,7 +212,8 @@ jobs:
             echo "本分片无命中，不发通知"
             exit 0
           fi
-          echo "命中，开始发通知（邮件 / webhook 哪个配了发哪个）"
+          echo "命中，开始发通知（配置了几条通道就发几条）"
+          python deploy/notify.py --list || true
           python deploy/notify.py --file "$OUT" --shard "$SHARD" || true
 
           # 兜底：开一个不含密钥的 issue，GitHub 会给仓库所有者发通知邮件。
@@ -282,14 +287,20 @@ jobs:
 
       - name: 发一条测试通知
         env:
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           MAIL_TO: ${{ secrets.MAIL_TO }}
+          MAIL_FROM: ${{ secrets.MAIL_FROM }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NTFY_URL: ${{ secrets.NTFY_URL }}
+          BARK_URL: ${{ secrets.BARK_URL }}
           SMTP_HOST: ${{ secrets.SMTP_HOST }}
           SMTP_PORT: ${{ secrets.SMTP_PORT }}
           SMTP_USER: ${{ secrets.SMTP_USER }}
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
-          MAIL_FROM: ${{ secrets.MAIL_FROM }}
           WEBHOOK_URL: ${{ secrets.WEBHOOK_URL }}
-        run: python deploy/notify.py --test
+        run: |
+          python deploy/notify.py --list
+          python deploy/notify.py --test
 
       - name: 用 bot 身份建测试 issue（验证 GitHub 自带邮件）
         if: github.event.inputs.notify_test == '2'

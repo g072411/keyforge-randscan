@@ -338,40 +338,56 @@ P(x < 2^240) = 2^240 / 2^256 = 2^-16 = 0.0015%
 如果私钥位数已知（例如 2013 年的钱包熵可能只有 50~60 位），改 `hi_bits` 把范围收窄，
 效率会高几个数量级 —— 收窄 10 个比特就是快 1000 倍。
 
-### 8.3 命中通知（邮件 / 微信 / 钉钉 / Telegram）
+### 8.3 命中通知（免续期设计）
 
-命中时有两层通知，第一层零配置，第二层需要填 4 个 secret。
+通知链条一共三层，**前两层不需要任何会过期的凭据**，所以不存在"授权码过期要重配"这件事。
 
-**第一层：GitHub 自带失败邮件**
+| 层 | 通道 | 凭据 | 会过期吗 | 需要配置 |
+| --- | --- | --- | --- | --- |
+| 1 | GitHub 自带失败邮件 + bot 建 issue | 无 | 不会 | 零配置，已生效 |
+| 2 | ntfy 手机推送 / Bark | 无（随机 topic / 设备 Key） | 不会 | 一个 secret |
+| 3 | Resend 邮件（https API） | API Key | 不会（除非手动撤销） | 两个 secret |
+| 备 | QQ/163/Gmail SMTP | 授权码 | **会**，仅作兜底 | 四个 secret |
+
+**为什么淘汰 SMTP 授权码**
+
+授权码本质是一个独立密码。改邮箱登录密码、开启二次验证、平台风控、连续 180 天未登录，
+任何一条都可能让旧授权码静默失效——而失效当天你并不知道，只能等真命中时才发现没收到信。
+换成 API Key / webhook 之后，凭据不会自然过期，只有你主动撤销才失效。
+
+**第一层：GitHub 自带（零配置，已在跑）**
 
 `命中通知` 步骤一旦发现 `found-shardN.txt` 非空，会打印 `::error::` 并 `exit 1`，
-job 变红 → GitHub 给仓库所有者发「workflow run failed」邮件。
-注意这封邮件只说明"失败了"，私钥内容在正文之外，要点进去看日志或下载 artifact。
+job 变红 → GitHub 给仓库所有者发「workflow run failed」邮件。同一个步骤还会用 bot 身份
+建一个 issue，GitHub 对「新 issue」同样发邮件。两条都不依赖任何 secret。
 
-**第二层：直接发到你自己的邮箱 / IM（推荐）**
+这封失败邮件只说明"失败了"，正文里没有私钥；issue 里也**不写私钥原文**（公开仓库贴私钥等于送人）。
+私钥原文只去两处取：邮箱通知（未打码）、本次运行的 artifact（30 天）。
 
-`deploy/notify.py`（纯标准库，无额外依赖）会把私钥原文发出去。在仓库
-`Settings → Secrets and variables → Actions` 里加这些 secret，配哪个就走哪个：
+**第二层：ntfy 手机推送（最推荐，零注册零 token）**
 
-| Secret | 说明 | 例子 |
-| --- | --- | --- |
-| `MAIL_TO` | 收件人，多个用逗号分隔 | `you@qq.com` |
-| `SMTP_HOST` | SMTP 服务器 | `smtp.qq.com` / `smtp.163.com` / `smtp.gmail.com` |
-| `SMTP_PORT` | 端口，465=SSL，587=STARTTLS，留空按 465 | `465` |
-| `SMTP_USER` | 登录账号，通常等于发件邮箱 | `you@qq.com` |
-| `SMTP_PASS` | **授权码 / 应用专用密码**，不是登录密码 | `abcdwxyzabcdwxyz` |
-| `MAIL_FROM` | 发件人，留空则用 `SMTP_USER` | `you@qq.com` |
-| `WEBHOOK_URL` | 任选一个推送机器人地址 | 见下表 |
+1. 手机应用商店装 **ntfy**（iOS / Android 都有）
+2. 生成一个别人猜不到的 topic：
+   ```bash
+   python -c "import secrets;print('kf-'+secrets.token_hex(16))"
+   ```
+3. 手机 App → `Subscribe to topic` → 填这个串
+4. 仓库 secret 里加 `NTFY_TOPIC` = 同一个串
 
-`SMTP_PASS` 拿法：
+公共服务器 `ntfy.sh` 上，topic 名就是全部凭据，所以务必用上面 32 位随机串，不要用 `keyforge` 之类。
+想私有化可以自建（Docker 一行），把地址填进 `NTFY_URL`。
 
-- QQ 邮箱：设置 → 账户 → POP3/IMAP 服务 → 开启 → 生成**授权码**（16 位）
-- 163 邮箱：设置 → POP3/SMTP/IMAP → 开启 → 新增**授权密码**
-- Gmail：账号安全 → 两步验证 → **应用专用密码**（需先开 2FA）
+**第三层：Resend 邮件（要"真邮件"就用它）**
 
-`WEBHOOK_URL` 支持自动识别格式，填地址即可：
+1. 注册 <https://resend.com/api-keys>，创建 Key（免费 100 封/天）
+2. secret 加 `RESEND_API_KEY` = `re_xxx`，`MAIL_TO` = 你注册时那个邮箱
+3. 免费版只能发给注册邮箱本身，正好就是"发给自己"
 
-| 平台 | 地址形态 |
+没有域名也能用，发件人留空走 `onboarding@resend.dev`。Key 不过期。
+
+**第四层（可选）：IM 机器人**
+
+| 平台 | `WEBHOOK_URL` 形态 |
 | --- | --- |
 | Server酱 | `https://sctapi.ftqq.com/<SendKey>.send` |
 | PushPlus | `https://www.pushplus.plus/send/<token>` |
@@ -379,34 +395,47 @@ job 变红 → GitHub 给仓库所有者发「workflow run failed」邮件。
 | 钉钉机器人 | `https://oapi.dingtalk.com/robot/send?access_token=<token>` |
 | Telegram | `https://api.telegram.org/bot<token>/sendMessage?chat_id=<id>` |
 
-**验证配置（不用等命中）**
+**公网通道自动打码**：ntfy / Bark / 企微 / 钉钉 / Telegram 都可能被别人看到，因此
+`notify.py` 给它们发的正文会把 64/66 位十六进制私钥和 51~52 位 WIF 替换成
+`前6…后4（长度，已打码）`，并附上 artifact 取件路径。邮箱通道发全文。
 
-仓库 → Actions → `randscan` → `Run workflow` → 把 `notify_test` 填 `1` → 运行。
-它会单独跑一个 `notify-selftest` job，发一封测试通知就结束，**不会启动扫描**。
-
-本机也能测（把值写进 `notify.env`，一行一个 `KEY=VALUE`）：
+**一次性写入所有 secret（不用在网页点十几次）**
 
 ```bash
+# 1) 复制模板填值
+cp deploy/notify.env.sample notify.env
+#    编辑 notify.env，至少填 NTFY_TOPIC 和 MAIL_TO + RESEND_API_KEY
+#    notify.env 已在 .gitignore，不会提交
+
+# 2) 本机先验一遍通道（不联网写 secret）
+python deploy/notify.py --list --env-file notify.env
 python deploy/notify.py --test --env-file notify.env
-python deploy/notify.py --file found-shard0.txt --shard 0 --env-file notify.env
+
+# 3) 批量加密写入 GitHub（NaCl SealedBox）
+export GITHUB_TOKEN=ghp_xxx        # classic 勾 repo；fine-grained 给 Secrets 读写
+python deploy/set_secrets.py --from-file notify.env
+
+# 4) 看仓库到底有哪些 secret
+python deploy/set_secrets.py --check
 ```
 
-**第三条兜底：GitHub 的 issue 通知（零配置）**
+`set_secrets.py` 带白名单（只允许 `NTFY_* / MAIL_* / SMTP_* / RESEND_* / BARK_URL / WEBHOOK_URL`），
+写错名字的项会被跳过并提示，不会把无关内容传上去。
 
-命中时 workflow 还会用 bot 身份建一个 issue。GitHub 会把这个 issue 用邮件推给你，
-不需要填任何 secret。**issue 里不写私钥原文**——公开仓库里贴出私钥等于直接送人。
+**验证配置（不用等命中）**
 
-**关于留档：公开仓库不放密钥**
-
-`ledgers` 分支只写一个 `HIT-shardN.txt` 标记（时间 + run id），私钥原文绝不入库。
-密钥只出现在两处：你邮箱里的通知、以及本次运行的 artifact（30 天内有效）。
-拿到之后第一件事是 `Actions → Disable workflow`，然后删掉 artifact 和那个 issue。
-
-**自检触发值**
+仓库 → Actions → `randscan` → `Run workflow` → `notify_test` 填 `1` → 运行。
+它会单独跑 `notify-selftest` job，对**每个已配置通道**各发一条，然后结束，不启动扫描。
+填 `2` 则额外让 bot 建一个测试 issue，验证 GitHub 自带邮件那条链路。
 
 | `notify_test` | 行为 |
 | --- | --- |
 | `0` | 正常扫描（默认） |
-| `1` | 只发一封测试邮件/IM，不扫描 |
-| `2` | 在 `1` 的基础上再让 bot 建一个测试 issue，验证 GitHub 自带邮件 |
+| `1` | 只发测试通知，不扫描 |
+| `2` | `1` + bot 建测试 issue |
+
+**关于留档：公开仓库不放密钥**
+
+`ledgers` 分支只写 `HIT-shardN.txt` 标记（时间 + run id），私钥原文绝不入库。
+拿到密钥后第一件事：`Actions → Disable workflow`，然后删掉 artifact 和那个 issue。
 
