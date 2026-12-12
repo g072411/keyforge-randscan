@@ -391,9 +391,22 @@ python deploy/notify.py --test --env-file notify.env
 python deploy/notify.py --file found-shard0.txt --shard 0 --env-file notify.env
 ```
 
-**命中后还会留档**
+**第三条兜底：GitHub 的 issue 通知（零配置）**
 
-`提交账本` 步骤会把 `found-shardN.txt` 一起提交到 `ledgers` 分支，
-artifact 只有 30 天，分支上的文件是永久的。所以就算邮件丢了，去
-`https://github.com/g072411/keyforge-randscan/tree/ledgers` 也能翻到私钥。
+命中时 workflow 还会用 bot 身份建一个 issue。GitHub 会把这个 issue 用邮件推给你，
+不需要填任何 secret。**issue 里不写私钥原文**——公开仓库里贴出私钥等于直接送人。
+
+**关于留档：公开仓库不放密钥**
+
+`ledgers` 分支只写一个 `HIT-shardN.txt` 标记（时间 + run id），私钥原文绝不入库。
+密钥只出现在两处：你邮箱里的通知、以及本次运行的 artifact（30 天内有效）。
+拿到之后第一件事是 `Actions → Disable workflow`，然后删掉 artifact 和那个 issue。
+
+**自检触发值**
+
+| `notify_test` | 行为 |
+| --- | --- |
+| `0` | 正常扫描（默认） |
+| `1` | 只发一封测试邮件/IM，不扫描 |
+| `2` | 在 `1` 的基础上再让 bot 建一个测试 issue，验证 GitHub 自带邮件 |
 
