@@ -63,8 +63,8 @@ def shard_range(lo_bits: int, hi_bits: int, bounds: list, shard: int):
     a = max(lo, edge(bounds[shard]))
     b = edge(bounds[shard + 1]) if shard + 1 < len(bounds) else hi
     b = min(b, hi)
-    fb = 1 if b < hi else 0
-    fb_lo = edge(bounds[-1])
+    fb_lo = min(edge(bounds[-1]), hi)
+    fb = 1 if (b < hi and fb_lo < hi) else 0
     return a, b, fb, fb_lo, hi
 
 

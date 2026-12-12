@@ -355,6 +355,7 @@ def _run_randscan(job: Job, p: dict) -> None:
     scope = covlib.scope_of(t.original for t in pk)
     scanner = randscan.RandomScanner(
         _cov(), scope, pk, start, end, width=width, rounds=rounds,
+        log_mode=bool(p.get("log_mode")),
         m_bits=int(p.get("m_bits") or 0), workers=workers,
         backend=(p.get("backend") or "auto"),
         cache_dir=os.path.join(ROOT, ".keyforge_cache"),

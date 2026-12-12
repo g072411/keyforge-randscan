@@ -19,7 +19,7 @@ on:
       hi_bits:
         description: "上界 2^N（超过群阶会自动夹到 n），留空=256"
         required: false
-        default: "62"
+        default: "256"
       run_seconds:
         description: "本批持续秒数，留空=19800(5h30m)"
         required: false
@@ -29,9 +29,13 @@ on:
         required: false
         default: "23"
       shard_bounds:
-        description: "四个分片的低边界位，留空=47,58,62,66"
+        description: "五个分片边界（支持小数），留空=47,100,152,204,256"
         required: false
         default: ""
+      log_mode:
+        description: "按位分层抽样（1=开，适合 2^47~n 这种超大跨度；0=按长度加权）"
+        required: false
+        default: "1"
   schedule:
     # UTC 00:07 / 12:07 = 北京 08:07 / 20:07
     - cron: "7 0,12 * * *"
@@ -45,10 +49,11 @@ permissions:
 
 env:
   KF_LO_BITS: ${{ github.event.inputs.lo_bits || '47' }}
-  KF_HI_BITS: ${{ github.event.inputs.hi_bits || '62' }}
-  SHARD_BOUNDS: ${{ github.event.inputs.shard_bounds || '47,60,61,61.585,62' }}
+  KF_HI_BITS: ${{ github.event.inputs.hi_bits || '256' }}
+  SHARD_BOUNDS: ${{ github.event.inputs.shard_bounds || '47,100,152,204,256' }}
   RUN_SECONDS: ${{ github.event.inputs.run_seconds || '19800' }}
   KF_MBITS: ${{ github.event.inputs.m_bits || '23' }}
+  KF_LOG_MODE: ${{ github.event.inputs.log_mode || '1' }}
   KF_WINDOW: "20万亿"
 
 jobs:
@@ -131,13 +136,17 @@ jobs:
           fi
           python deploy/shard_range.py --describe
 
+          LOGOPT=""
+          if [ "${KF_LOG_MODE:-0}" = "1" ]; then LOGOPT="--log-mode"; fi
+          echo "抽样方式: ${LOGOPT:-按长度加权}"
+
           S1=$(( RUN_SECONDS * 3 / 4 ))
           S2=$(( RUN_SECONDS - S1 ))
           echo "本段预算 ${S1}s，兜底段 ${S2}s"
 
           timeout -s INT "$S1" python -u kf.py randscan \
             -t pk.txt --start "$A" --end "$B" \
-            --window "$KF_WINDOW" --rounds 0 \
+            --window "$KF_WINDOW" --rounds 0 $LOGOPT \
             -w 4 --m-bits "$KF_MBITS" \
             --store "$STORE" --cache-dir .keyforge_cache -o "$OUT" || true
 
@@ -148,13 +157,13 @@ jobs:
 
           if [ "$FB" = "1" ]; then
             LEFT=$(python kf.py randscan -t pk.txt --start "$A" --end "$B" \
-                     --window "$KF_WINDOW" --store "$STORE" --dry-run 2>&1 \
+                     --window "$KF_WINDOW" --store "$STORE" $LOGOPT --dry-run 2>&1 \
                      | grep -c "would be None" || true)
             if [ "$LEFT" = "1" ]; then
               echo "本片低段已扫净，转入高位大空间继续抽"
               timeout -s INT "$S2" python -u kf.py randscan \
                 -t pk.txt --start "$FB_LO" --end "$HI" \
-                --window "$KF_WINDOW" --rounds 0 \
+                --window "$KF_WINDOW" --rounds 0 $LOGOPT \
                 -w 4 --m-bits "$KF_MBITS" \
                 --store "$STORE" --cache-dir .keyforge_cache -o "$OUT" || true
             else

@@ -25,7 +25,7 @@ import time
 from typing import Callable, List, Optional, Sequence, Tuple
 
 from . import engines
-from .coverage import Coverage, WINDOW_20T, pick_in_blocks, subtract
+from .coverage import Coverage, WINDOW_20T, pick_bit_stratified, pick_in_blocks, subtract
 
 SESSION_MAX = 64          # windows planned per worker-pool session
 
@@ -40,7 +40,8 @@ class RandomScanner:
     def __init__(self, coverage: Coverage, scope: str, targets: Sequence, start: int, end: int,
                  width: int = WINDOW_20T, rounds: int = 0, m_bits: int = 0,
                  workers: int = 1, backend: str = "auto", cache_dir: str = ".keyforge_cache",
-                 seed: Optional[int] = None, on_log: Optional[Callable[[str], None]] = None,
+                 seed: Optional[int] = None, log_mode: bool = False,
+                 on_log: Optional[Callable[[str], None]] = None,
                  on_phase: Optional[Callable[[str], None]] = None,
                  on_progress: Optional[Callable] = None,
                  on_found: Optional[Callable] = None,
@@ -57,6 +58,7 @@ class RandomScanner:
         self.cache_dir = cache_dir
         self.seed = seed
         self.rng = random.Random(seed) if seed is not None else random.SystemRandom()
+        self.log_mode = bool(log_mode)
         self.on_log = on_log or (lambda s: None)
         self.on_phase = on_phase or (lambda s: None)
         self.on_progress = on_progress or (lambda *a: None)
@@ -73,9 +75,10 @@ class RandomScanner:
     def plan(self, want: int) -> List[Tuple[int, int, bool]]:
         """Plan up to `want` disjoint windows from the current ledger state."""
         blocks = self.cov.gaps(self.scope, self.start, self.end)
+        picker = pick_bit_stratified if self.log_mode else pick_in_blocks
         out: List[Tuple[int, int, bool]] = []
         for _ in range(max(0, want)):
-            win = pick_in_blocks(blocks, self.width, self.rng)
+            win = picker(blocks, self.width, self.rng)
             if win is None:
                 break
             out.append(win)
@@ -95,7 +98,8 @@ class RandomScanner:
                     "stats": self.cov.stats(self.scope, self.start, self.end)}
 
         self._log(f"随机窗口扫描：区间 [{self.start:#x}, {self.end:#x})，窗口 {self.width:,} 把钥匙，"
-                  + (f"{self.rounds} 轮" if self.rounds else "轮数不限（扫到没得扫为止）"))
+                  + (f"{self.rounds} 轮" if self.rounds else "轮数不限（扫到没得扫为止）")
+                  + ("，按位分层抽样" if self.log_mode else ""))
         self._log(f"启动时剩余未排除 {planned_total:,} 把钥匙"
                   f"（约 {planned_total / self.width:.1f} 个窗口的量）")
 

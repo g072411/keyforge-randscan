@@ -360,6 +360,12 @@ class SearchPage(QWidget):
         self.win_rounds.setSpecialValueText("不限（扫到没得扫）")
         self.win_rounds.setToolTip("跑几轮；0 = 一直跑到区间内没有未扫过的空隙")
         wf.addRow("轮数", self.win_rounds)
+        self.log_mode = QCheckBox("按位分层抽样（跨度远超窗口时必开）")
+        self.log_mode.setChecked(True)
+        self.log_mode.setToolTip(
+            "均匀随机在超大跨度上只会抽到最高几位。\n"
+            "开启后每个 2 的幂位段被选中的概率相同，2^47~n 这种范围才能真正铺开。")
+        wf.addRow("", self.log_mode)
         self.ledger = QLabel("—")
         self.ledger.setStyleSheet("color:#475569;font-size:12px;font-weight:400;")
         self.ledger.setMinimumWidth(150)
@@ -644,6 +650,7 @@ class SearchPage(QWidget):
             self.puzzle.setValue(0)
             self.window_size.setText(d["window_demo_size"])
             self.win_rounds.setValue(0)
+            self.log_mode.setChecked(True)
             try:                       # make the demo reproducible
                 api.clear_coverage(self.targets.toPlainText())
             except Exception:          # noqa: BLE001
@@ -686,6 +693,7 @@ class SearchPage(QWidget):
             "pattern": self.pattern.text(),
             "window": self.window_size.text().strip(),
             "rounds": self.win_rounds.value(),
+            "log_mode": self.log_mode.isChecked(),
             "out": self.out.text().strip(),
         }
 

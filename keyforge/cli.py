@@ -202,8 +202,12 @@ def cmd_randscan(a) -> int:
     print(f"[*] ledger {a.store}  scope={scope}  covered={st['covered']:,} "
           f"({st['pct']:.2f}%)  free={st['free']:,}  rounds_done={st['rounds']}", file=sys.stderr)
     if a.dry_run:
-        win = store.pick(scope, start, end, width, __import__("random").SystemRandom())
-        print(f"[*] next window would be {win}", file=sys.stderr)
+        picker = (covlib.pick_bit_stratified if getattr(a, 'log_mode', False)
+                  else covlib.pick_in_blocks)
+        win = picker(store.gaps(scope, start, end), width, __import__("random").SystemRandom())
+        print(f"[*] next window would be {win}"
+              + ("  [bit-stratified]" if getattr(a, 'log_mode', False) else ""),
+              file=sys.stderr)
         return 0
     def _dump_found(k: int, label, hits) -> None:
         """命中立刻落盘：云端批次结束后 actions 才能把文件当 artifact 收走。"""
@@ -216,6 +220,7 @@ def cmd_randscan(a) -> int:
             fh.flush()
 
     sc = RandomScanner(store, scope, pk, start, end, width=width, rounds=a.rounds,
+                       log_mode=getattr(a, 'log_mode', False),
                        m_bits=a.m_bits or 0, workers=a.workers, backend=a.backend,
                        cache_dir=a.cache_dir, seed=a.seed,
                        on_log=lambda s: print("[*] " + s, file=sys.stderr, flush=True),
@@ -399,6 +404,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--store", default=".keyforge_windows/coverage.sqlite3",
                    help="ledger of already-checked ranges (survives restarts)")
     s.add_argument("--seed", type=int, help="fixed RNG seed (reproducible window order)")
+    s.add_argument("--log-mode", action="store_true",
+                   help="stratify windows by bit-length so the whole range gets sampled, "
+                        "not just its top bits (use for huge ranges like 2^47..n)")
     s.add_argument("--reset", action="store_true", help="forget the ledger for this target first")
     s.add_argument("--dry-run", action="store_true", help="print the next window and exit")
     s.set_defaults(fn=cmd_randscan)

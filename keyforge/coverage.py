@@ -141,6 +141,67 @@ def pick_in_blocks(blocks: Sequence[Interval], width: int,
     return best[0], best[1], False
 
 
+def bit_buckets(blocks: Sequence[Interval]) -> dict:
+    """把空闲块按 2 的幂切成位段：{bit: [(lo, hi), ...]}，bit 表示 [2^bit, 2^(bit+1))。"""
+    out: dict = {}
+    for a, b in blocks:
+        if b <= a:
+            continue
+        x = a
+        while x < b:
+            bit = x.bit_length() - 1
+            top = min(b, 1 << (bit + 1))
+            out.setdefault(bit, []).append((x, top))
+            x = top
+    return out
+
+
+def pick_bit_stratified(blocks: Sequence[Interval], width: int,
+                        rng: Optional[random.Random] = None) -> Optional[Tuple[int, int, bool]]:
+    """按「比特位段」等权抽样，而不是按数值长度加权。
+
+    为什么需要它：均匀随机取起点时，落点与区间跨度成正比。跨度一旦超过已扫量
+    若干个数量级（例如 [2^66, n) 有 190 个比特），低端就永远抽不到 —— 实测
+    2000 次抽样 100% 落在最高 16 位内。按位段分层后，每个仍放得下窗口的
+    位段被选中的概率相同，低位段扫净后自动退出，高位段轮流被抽到。
+
+    返回 (win_lo, win_hi, exact)；没有任何位段放得下窗口时退回「最大块」策略。
+    """
+    rng = rng or random.SystemRandom()
+    width = max(1, int(width))
+    blocks = [b for b in blocks if b[1] > b[0]]
+    if not blocks:
+        return None
+
+    buckets = bit_buckets(blocks)
+
+    avail = {}
+    for bit, segs in buckets.items():
+        n = 0
+        for a, b in segs:
+            if b - a >= width:
+                n += (b - a) - width + 1
+        if n > 0:
+            avail[bit] = n
+
+    if not avail:
+        best = max(blocks, key=lambda g: g[1] - g[0])
+        return best[0], best[1], False
+
+    bits = sorted(avail)
+    bit = bits[rng.randrange(len(bits))]
+    segs = [(a, b) for a, b in buckets[bit] if b - a >= width]
+    weights = [(b - a) - width + 1 for a, b in segs]
+    k = rng.randrange(sum(weights))
+    for (a, b), w in zip(segs, weights):
+        if k < w:
+            s = a + rng.randrange(w)
+            return s, s + width, True
+        k -= w
+    a = segs[-1][0]
+    return a, a + width, True
+
+
 def subtract(blocks: Sequence[Interval], lo: int, hi: int) -> List[Interval]:
     """Remove [lo, hi) from a free-block list (used while planning ahead)."""
     out: List[Interval] = []
