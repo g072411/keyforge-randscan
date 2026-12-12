@@ -37,7 +37,7 @@ on:
         required: false
         default: "1"
       notify_test:
-        description: "1=只测通知通道（发一封测试邮件后退出），不扫描"
+        description: "1=测邮件/IM 通道；2=再额外让 bot 建一个测试 issue（验证 GitHub 邮件）"
         required: false
         default: "0"
   schedule:
@@ -267,9 +267,12 @@ jobs:
 
   notify-selftest:
     # 只在手动触发且 notify_test=1 时运行，用于验证邮箱/IM 配置是否可用
-    if: github.event_name == 'workflow_dispatch' && github.event.inputs.notify_test == '1'
+    if: github.event_name == 'workflow_dispatch' && (github.event.inputs.notify_test == '1' || github.event.inputs.notify_test == '2')
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
     steps:
       - uses: actions/checkout@v4
 
@@ -287,3 +290,10 @@ jobs:
           MAIL_FROM: ${{ secrets.MAIL_FROM }}
           WEBHOOK_URL: ${{ secrets.WEBHOOK_URL }}
         run: python deploy/notify.py --test
+
+      - name: 用 bot 身份建测试 issue（验证 GitHub 自带邮件）
+        if: github.event.inputs.notify_test == '2'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python deploy/make_issue.py --shard TEST --title "【自检】hit 通知链路（bot 建的，可删除）" || true
