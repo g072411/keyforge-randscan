@@ -46,10 +46,6 @@ on:
     # UTC 12:07 = 北京 20:07
     - cron: "7 12 * * *"
 
-concurrency:
-  group: randscan
-  cancel-in-progress: false
-
 permissions:
   contents: write
   issues: write
@@ -67,6 +63,10 @@ jobs:
   scan:
     runs-on: ubuntu-latest
     timeout-minutes: 350
+    # 只在扫描 job 上加并发锁，避免自检 job 被长时间扫描堵住
+    concurrency:
+      group: randscan
+      cancel-in-progress: false
     strategy:
       fail-fast: false
       matrix:
