@@ -2,8 +2,8 @@ name: randscan
 
 # 随机窗口扫描：范围 2^47 ~ n（n = secp256k1 群阶，2^256 会被夹到 n，最后私钥 = n-1）
 #
-# 4 个分片按位分段，覆盖 [2^47, n) 全区间，端点相接、无重叠：
-#   shard0 [2^47, 2^58)   shard1 [2^58, 2^62)   shard2 [2^62, 2^66)   shard3 [2^66, n)
+# 4 个分片按位段切分，覆盖 [2^47, n) 全区间，端点相接、无重叠（默认边界 47,100,152,204,256）：
+#   shard0 [2^47, 2^100)  shard1 [2^100, 2^152)  shard2 [2^152, 2^204)  shard3 [2^204, n)
 # 低段扫净后，该分片自动转入高位大空间继续抽（账本防重复）。
 #
 # 为什么分段而不是四等分：单区间随机取窗口时，空闲块权重几乎全压在最高的那一段，
@@ -41,10 +41,13 @@ on:
         required: false
         default: "0"
   schedule:
+    # 每轮 4 分片并行跑满 5.5h，间隔 8h 留 2.5h 余量吸收 GitHub 的 schedule 延迟
     # UTC 00:07 = 北京 08:07
     - cron: "7 0 * * *"
-    # UTC 12:07 = 北京 20:07
-    - cron: "7 12 * * *"
+    # UTC 08:07 = 北京 16:07
+    - cron: "7 8 * * *"
+    # UTC 16:07 = 北京 00:07
+    - cron: "7 16 * * *"
 
 permissions:
   contents: write
@@ -62,12 +65,14 @@ env:
 jobs:
   scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    # 360 是 GitHub 上限；给 355 留 5 分钟给收尾步骤，主扫描 19800s + 约 2 分钟开销 < 355min
+    timeout-minutes: 355
     # notify_test=1/2 只跑自检，不启动扫描（否则会白占 5h30m 的 runner）
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.notify_test == '0'
-    # 只在扫描 job 上加并发锁，避免自检 job 被长时间扫描堵住
+    # 并发锁必须按分片隔离：同一 group 会让 4 个 matrix 分片排队串行，
+    # 后面的分片 pending 超时被 cancel，一次运行只跑到 1~2 个分片。
     concurrency:
-      group: randscan
+      group: randscan-shard${{ matrix.shard }}
       cancel-in-progress: false
     strategy:
       fail-fast: false
@@ -149,8 +154,15 @@ jobs:
           if [ "${KF_LOG_MODE:-0}" = "1" ]; then LOGOPT="--log-mode"; fi
           echo "抽样方式: ${LOGOPT:-按长度加权}"
 
-          S1=$(( RUN_SECONDS * 3 / 4 ))
-          S2=$(( RUN_SECONDS - S1 ))
+          # FB=1 才需要留 1/4 预算给"低段扫净后转高位"的兜底段；
+          # log 模式下 FB 恒为 0，兜底段永不执行，整段预算都给主扫描（有效扫描时间 +33%）。
+          if [ "$FB" = "1" ]; then
+            S1=$(( RUN_SECONDS * 3 / 4 ))
+            S2=$(( RUN_SECONDS - S1 ))
+          else
+            S1="$RUN_SECONDS"
+            S2=0
+          fi
           echo "本段预算 ${S1}s，兜底段 ${S2}s"
 
           timeout -s INT "$S1" python -u kf.py randscan \
