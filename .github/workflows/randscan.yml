@@ -24,6 +24,10 @@ on:
         description: "本批持续秒数，留空=19800(5h30m)"
         required: false
         default: "19800"
+      chunk_seconds:
+        description: "扫描子段长度（秒），每段结束把账本推一次检查点，留空=1800(30min)"
+        required: false
+        default: "1800"
       m_bits:
         description: "baby 表大小 2^N，留空=23"
         required: false
@@ -58,6 +62,7 @@ env:
   KF_HI_BITS: ${{ github.event.inputs.hi_bits || '256' }}
   SHARD_BOUNDS: ${{ github.event.inputs.shard_bounds || '47,100,152,204,256' }}
   RUN_SECONDS: ${{ github.event.inputs.run_seconds || '19800' }}
+  CHUNK_SECONDS: ${{ github.event.inputs.chunk_seconds || '1800' }}
   KF_MBITS: ${{ github.event.inputs.m_bits || '23' }}
   KF_LOG_MODE: ${{ github.event.inputs.log_mode || '1' }}
   KF_WINDOW: "20万亿"
@@ -123,21 +128,32 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: |
+          set -u
           mkdir -p .keyforge_windows
           f=".keyforge_windows/coverage-shard${SHARD}.sqlite3"
-          git fetch origin ledgers || true
-          if git rev-parse --verify origin/ledgers >/dev/null 2>&1; then
-            git show "origin/ledgers:$f" > "$f" 2>/dev/null || true
-          fi
-          if [ -s "$f" ]; then
-            echo "账本已取回：$(stat -c%s "$f") 字节"
+          b=".keyforge_windows/coverage-shard${SHARD}.bin"
+          branch="ledger-${SHARD}"
+
+          # 新格式：ledger-N 分支上的紧凑 .bin（~9MB）→ 本地 sqlite 工作副本
+          git fetch origin "+refs/heads/${branch}:refs/remotes/origin/${branch}" 2>/dev/null || true
+          if git show "origin/${branch}:${b}" > /tmp/ledger.bin 2>/dev/null && [ -s /tmp/ledger.bin ]; then
+            echo "从 ${branch} 取回紧凑账本：$(stat -c%s /tmp/ledger.bin) 字节"
+            python deploy/ledger_pack.py unpack /tmp/ledger.bin "$f"
           else
-            echo "本分片首次运行，账本为空"
+            # 迁移兜底：旧 ledgers 分支上的 sqlite（一次性，随后会转成 .bin）
+            git fetch origin ledgers 2>/dev/null || true
+            if git show "origin/ledgers:${f}" > "$f" 2>/dev/null && [ -s "$f" ]; then
+              echo "从旧 ledgers 分支取回 sqlite：$(stat -c%s "$f") 字节（本次迁移为紧凑格式）"
+            else
+              rm -f "$f"
+              echo "本分片首次运行，账本为空"
+            fi
           fi
 
       - name: 扫到点
         env:
           SHARD: ${{ matrix.shard }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -u
           STORE=".keyforge_windows/coverage-shard${SHARD}.sqlite3"
@@ -165,11 +181,30 @@ jobs:
           fi
           echo "本段预算 ${S1}s，兜底段 ${S2}s"
 
-          timeout -s INT "$S1" python -u kf.py randscan \
-            -t pk.txt --start "$A" --end "$B" \
-            --window "$KF_WINDOW" --rounds 0 $LOGOPT \
-            -w 4 --m-bits "$KF_MBITS" \
-            --store "$STORE" --cache-dir .keyforge_cache -o "$OUT" || true
+          # 把主扫描切成 CHUNK 秒的子段，每段结束推一次账本检查点。
+          # 为什么：runner 偶尔会 "lost communication with the server" 被直接杀掉，
+          # 后面的步骤（含提交账本）一个都不会跑；不分段的话整班 5.5h 进度全丢。
+          CHUNK="${CHUNK_SECONDS:-1800}"
+          deadline=$(( $(date +%s) + S1 ))
+          n=0
+          while :; do
+            left=$(( deadline - $(date +%s) ))
+            [ "$left" -le 0 ] && break
+            n=$(( n + 1 ))
+            c=$(( left < CHUNK ? left : CHUNK ))
+            echo "── 子段 ${n}：预算 ${c}s（总剩余 ${left}s）──"
+            timeout -s INT "$c" python -u kf.py randscan \
+              -t pk.txt --start "$A" --end "$B" \
+              --window "$KF_WINDOW" --rounds 0 $LOGOPT \
+              -w 4 --m-bits "$KF_MBITS" \
+              --store "$STORE" --cache-dir .keyforge_cache -o "$OUT" || true
+            if [ -s "$OUT" ]; then
+              echo "已经命中，跳过后续子段"
+              break
+            fi
+            python deploy/ledger_push.py --store "$STORE" --shard "$SHARD" \
+              || echo "::warning::账本检查点推送失败（扫描继续）"
+          done
 
           if [ -s "$OUT" ]; then
             echo "已经命中，跳过兜底段"
@@ -242,37 +277,26 @@ jobs:
         if: always()
         env:
           SHARD: ${{ matrix.shard }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -u
           f=".keyforge_windows/coverage-shard${SHARD}.sqlite3"
-          [ -s "$f" ] || exit 0
-          cp "$f" /tmp/ledger.sqlite3
-          FOUND="found-shard${SHARD}.txt"
-          if [ -s "$FOUND" ]; then cp "$FOUND" /tmp/found.txt; fi
-          git config user.name  "keyforge-bot"
-          git config user.email "bot@users.noreply.github.com"
-          git stash -u >/dev/null 2>&1 || true
-          git fetch origin ledgers || true
-          if git rev-parse --verify origin/ledgers >/dev/null 2>&1; then
-            git checkout -B ledgers origin/ledgers
-          else
-            git checkout --orphan ledgers
-            git rm -rf . >/dev/null 2>&1 || true
+          if [ ! -s "$f" ]; then
+            echo "本分片没有本地账本，跳过"
+            exit 0
           fi
-          mkdir -p .keyforge_windows
-          cp /tmp/ledger.sqlite3 "$f"
-          git add -f "$f"
-          if [ -s /tmp/found.txt ]; then
-            # 公开仓库：只留"发生过命中"的标记，私钥原文绝不入库
-            { echo "hit at $(date -u +%FT%TZ)  run=$GITHUB_RUN_ID  shard=$SHARD"
-              echo "私钥原文不写入仓库，见邮件通知与 artifact"; } > "HIT-shard${SHARD}.txt"
-            git add -f "HIT-shard${SHARD}.txt"
-            echo "已写入命中标记 HIT-shard${SHARD}.txt（不含密钥）"
-          fi
-          git commit -m "ledger shard${SHARD} $(date -u +%FT%TZ)" || echo "本分片账本无变化"
-          for i in 1 2 3 4 5; do
-            git pull --rebase origin ledgers >/dev/null 2>&1 || true
-            git push origin ledgers && break || sleep 8
-          done
+          OUT="found-shard${SHARD}.txt"
+
+          # 不用 git push：旧做法把 100MB+ 的 sqlite 提交进 ledgers 分支，
+          # 超过 GitHub 单文件 100MB 上限（GH001）被拒，2026-12-26 起
+          # shard1/2/3 的账本一直没进仓库、每轮重扫。
+          # ledger_push.py 用 Git Data API 把账本打成 ~9MB 紧凑 .bin，
+          # 以"无父提交"方式覆盖写入本分片专属的 ledger-N 分支（历史恒 1 个提交）。
+          # --strict：推送失败就返回非 0，让 job 变红（GitHub 会发失败邮件），
+          # 不再像以前那样静默丢进度。
+          python deploy/ledger_push.py --store "$f" --shard "$SHARD" \
+            --hit-file "$OUT" --strict
+          echo "提交账本完成"
 
       - uses: actions/upload-artifact@v4
         if: always()

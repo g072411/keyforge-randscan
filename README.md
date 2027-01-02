@@ -285,8 +285,16 @@ examples/              示例目标文件 / 口令 / 词表
 | 四分片 | 按**位段**切：shard0 47~100 · shard1 100~152 · shard2 152~204 · shard3 204~256 |
 | 抽样 | **按位分层**（`--log-mode`，默认开）：每个 2 的幂位段等概率被选中 |
 | 窗口 | 20 万亿把 / 轮，`--m-bits 23` |
-| 账本 | `ledgers` 分支下 `coverage-shard0..3.sqlite3`，跨批次自动续扫 |
+| 账本 | 每分片一条 `ledger-N` 分支，存 `.keyforge_windows/coverage-shardN.bin`（紧凑二进制，~9MB），历史恒 1 个提交 |
+| 检查点 | 主扫描每 `chunk_seconds`（默认 1800s）切子段，每段结束推一次账本 → runner 掉线最多丢一个子段 |
 | 命中 | 落在 `found-shardN.txt`，同时作为 artifact 上传 30 天，日志里标红 `ERROR` |
+
+> 2027-01-02 修的坑：旧账本是 100MB+ 的 sqlite，直接 `git push` 进 `ledgers` 分支。
+> GitHub 单文件硬上限 100MB（GH001 "pre-receive hook declined"），shard1/2/3 从
+> 2026-12-26/27/30 起一直推不上去，每轮都在重扫同一批窗口。现在 `ledger_pack.py`
+> 把账本压到 ~9MB，`ledger_push.py` 用 Git Data API 以无父提交 force 覆盖 `ledger-N`
+> 分支（仓库不再随运行次数膨胀）；推送失败会让 job 变红，不再静默丢进度。
+> 旧 `ledgers` 分支仅作迁移来源，保留只读。
 
 想手动起一批：仓库 → Actions → randscan → Run workflow，只填需要的输入，其余留空。
 想停：Actions 页右上角 `Disable workflow`。
