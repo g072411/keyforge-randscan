@@ -287,6 +287,7 @@ examples/              示例目标文件 / 口令 / 词表
 | 窗口 | 20 万亿把 / 轮，`--m-bits 23` |
 | 账本 | 每分片一条 `ledger-N` 分支，存 `.keyforge_windows/coverage-shardN.bin`（紧凑二进制，~9MB），历史恒 1 个提交 |
 | 检查点 | 主扫描每 `chunk_seconds`（默认 1800s）切子段，每段结束推一次账本 → runner 掉线最多丢一个子段 |
+| 窗口规划 | `coverage.plan_windows` 一次预处理位段索引 + 前缀和，64 个窗口规划从 27s 降到 0.4s（账本 32 万行实测） |
 | 命中 | 落在 `found-shardN.txt`，同时作为 artifact 上传 30 天，日志里标红 `ERROR` |
 
 > 2027-01-02 修的坑：旧账本是 100MB+ 的 sqlite，直接 `git push` 进 `ledgers` 分支。
