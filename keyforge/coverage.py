@@ -202,6 +202,117 @@ def pick_bit_stratified(blocks: Sequence[Interval], width: int,
     return a, a + width, True
 
 
+def _bisect_pref(pref: Sequence[int], k: int) -> int:
+    """首个前缀和 > k 的下标（pref 单调递增）。"""
+    lo, hi = 0, len(pref)
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if pref[mid] <= k:
+            lo = mid + 1
+        else:
+            hi = mid
+    return lo
+
+
+class _StratifiedSampler:
+    """一次性预处理按位分层索引；之后每次抽样 O(log N)，不再每次重建位段表。
+
+    账本涨到几十万行后，pick_bit_stratified 单次调用要遍历全部空闲块（~0.3s），
+    一规划 64 个窗口就是 20~40s，白白吃掉一大半扫描时间。
+    """
+
+    def __init__(self, blocks: Sequence[Interval], width: int, rng):
+        self.width = width
+        self.rng = rng
+        raw = bit_buckets(blocks)
+        self.table = []          # (bit, segs, pref, total)
+        for bit in sorted(raw):
+            segs = [(a, b) for a, b in raw[bit] if b - a >= width]
+            if not segs:
+                continue
+            pref, tot = [], 0
+            for a, b in segs:
+                tot += (b - a) - width + 1
+                pref.append(tot)
+            self.table.append((bit, segs, pref, tot))
+
+    def sample(self, taken: List[Interval]):
+        """抽一个与 taken 不重叠的窗口；位段全放不下时返回 None。"""
+        if not self.table:
+            return None
+        rng = self.rng
+        width = self.width
+        for _ in range(256):
+            bit, segs, pref, tot = self.table[rng.randrange(len(self.table))]
+            k = rng.randrange(tot)
+            i = _bisect_pref(pref, k)
+            a, b = segs[i]
+            base = pref[i] - (b - a - width + 1)
+            s = a + (k - base)
+            e = s + width
+            if not any(t0 < e and s < t1 for t0, t1 in taken):
+                return s, e
+        return None
+
+
+def plan_windows(blocks: Sequence[Interval], count: int, width: int,
+                 rng: Optional[random.Random] = None,
+                 stratified: bool = True) -> List[Tuple[int, int, bool]]:
+    """一次规划 count 个互不重叠的窗口（语义同反复 pick+subtract，但快得多）。
+
+    返回 [(lo, hi, exact), ...]；exact=False 表示该块剩余不足一个窗口，整块扫掉。
+    """
+    rng = rng or random.SystemRandom()
+    width = max(1, int(width))
+    blocks = [b for b in blocks if b[1] > b[0]]
+    out: List[Tuple[int, int, bool]] = []
+    if not blocks or count <= 0:
+        return out
+    taken: List[Interval] = []
+
+    if stratified:
+        sampler = _StratifiedSampler(blocks, width, rng)
+        for _ in range(count):
+            w = sampler.sample(taken)
+            if w is None:
+                break
+            out.append((w[0], w[1], True))
+            taken.append(w)
+        if out:
+            return out
+        # 没有任何位段放得下窗口 → 退回最大块
+        best = max(blocks, key=lambda g: g[1] - g[0])
+        return [(best[0], best[1], False)]
+
+    # 非分层模式：按长度加权，一次性预处理前缀和
+    elig = [(a, b) for a, b in blocks if b - a >= width]
+    pref, tot = [], 0
+    for a, b in elig:
+        tot += (b - a) - width + 1
+        pref.append(tot)
+    for _ in range(count):
+        got = None
+        if tot > 0:
+            for _try in range(256):
+                k = rng.randrange(tot)
+                i = _bisect_pref(pref, k)
+                a, b = elig[i]
+                base = pref[i] - (b - a - width + 1)
+                s = a + (k - base)
+                e = s + width
+                if not any(t0 < e and s < t1 for t0, t1 in taken):
+                    got = (s, e)
+                    break
+        if got is None:
+            break
+        out.append((got[0], got[1], True))
+        taken.append(got)
+    if out:
+        return out
+    best = max(blocks, key=lambda g: g[1] - g[0])
+    return [(best[0], best[1], False)]
+
+
 def subtract(blocks: Sequence[Interval], lo: int, hi: int) -> List[Interval]:
     """Remove [lo, hi) from a free-block list (used while planning ahead)."""
     out: List[Interval] = []
