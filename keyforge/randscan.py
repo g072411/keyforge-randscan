@@ -25,7 +25,7 @@ import time
 from typing import Callable, List, Optional, Sequence, Tuple
 
 from . import engines
-from .coverage import Coverage, WINDOW_20T, pick_bit_stratified, pick_in_blocks, subtract
+from .coverage import Coverage, WINDOW_20T, plan_windows, pick_bit_stratified, pick_in_blocks, subtract
 
 SESSION_MAX = 64          # windows planned per worker-pool session
 
@@ -73,17 +73,13 @@ class RandomScanner:
         self.on_log(msg)
 
     def plan(self, want: int) -> List[Tuple[int, int, bool]]:
-        """Plan up to `want` disjoint windows from the current ledger state."""
+        """Plan up to `want` disjoint windows from the current ledger state.
+
+        用一次预处理的 plan_windows：账本几十万行时，旧做法每抽一个窗口都要
+        重建位段索引 + 复制整份空闲块列表，规划 64 个要 25~40s。
+        """
         blocks = self.cov.gaps(self.scope, self.start, self.end)
-        picker = pick_bit_stratified if self.log_mode else pick_in_blocks
-        out: List[Tuple[int, int, bool]] = []
-        for _ in range(max(0, want)):
-            win = picker(blocks, self.width, self.rng)
-            if win is None:
-                break
-            out.append(win)
-            blocks = subtract(blocks, win[0], win[1])
-        return out
+        return plan_windows(blocks, want, self.width, self.rng, stratified=self.log_mode)
 
     # -- main loop ----------------------------------------------------------
     def run(self) -> dict:
